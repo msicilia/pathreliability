@@ -132,7 +132,7 @@ jobs:
           python3 eucaim/pathreliability/test/check_output.py "$out"
 
       - name: Vulnerability scan (HIGH and CRITICAL with a fix available)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: pathreliability:scan
           severity: HIGH,CRITICAL
