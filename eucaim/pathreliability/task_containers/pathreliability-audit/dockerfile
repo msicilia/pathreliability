@@ -34,6 +34,11 @@ ENV PYTHONUNBUFFERED=1 \
     TORCH_HOME=/tmp/cache/torch \
     XDG_CACHE_HOME=/tmp/cache
 
+# security updates of the Debian packages released after the base image was built
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 # an unprivileged user and group that cannot log in
 ARG USER_UID=1000
 ARG USER_GID=1000
@@ -49,7 +54,9 @@ COPY examples ./examples
 # The tool and, for running models, a CPU build of PyTorch with timm, at the versions of
 # constraints.txt. amd64 takes the CPU wheels of the PyTorch index; arm64 takes those of
 # PyPI, which are CPU-only. TARGETARCH is set by buildx. The installed files are owned
-# by root and are not writable by the user that runs the tool.
+# by root and are not writable by the user that runs the tool. pip is removed afterwards:
+# the tool does not need it, and it carries its own copies of other packages; an image
+# built on this one can restore it with `python -m ensurepip`.
 ARG TARGETARCH
 RUN if [ "$TARGETARCH" = "amd64" ]; then \
         pip install --no-cache-dir -c constraints.txt \
@@ -57,6 +64,7 @@ RUN if [ "$TARGETARCH" = "amd64" ]; then \
     else \
         pip install --no-cache-dir -c constraints.txt ".[torch]"; \
     fi \
+    && pip uninstall --yes pip \
     && chown -R root:root /app \
     && chmod -R go-w /app \
     && mkdir -p /work && chmod 1777 /work

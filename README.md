@@ -166,8 +166,9 @@ uses the values stored with its weights, which are not always those its authors 
 `--mean`, `--std` and `--input-size` replace the declared values, and the report records the
 ones that were used.
 
-In Docker, mount the adapter and, if the model needs packages that the image lacks, extend the
-`Dockerfile`. Where the container has no network access, put the adapter and the weights in an
+In Docker, mount the adapter and, if the model needs packages that the image lacks, build an
+image on this one. pip is not in the image; restore it with `python -m ensurepip` before
+installing. Where the container has no network access, put the adapter and the weights in an
 image built `FROM ghcr.io/msicilia/pathreliability`, or mount a Hugging Face cache and set
 `HF_HOME` to it and `HF_HUB_OFFLINE=1`.
 
