@@ -59,10 +59,19 @@ def _checked(z, n: int) -> np.ndarray:
 def build_embeddings(adapter, data_dir: str, groups_csv: str | None = None,
                      group_pattern: str | None = None, far_dir: str | None = None,
                      limit: int = 0, seed: int = SPLIT_SEED, sigmas=BLUR_SIGMAS,
-                     batch: int = 32, progress=None) -> dict:
-    """Embed a patch set and return the arrays of its embeddings file."""
-    paths, labels, classes = list_classes(data_dir)
+                     batch: int = 32, progress=None, listing=None, far_paths=None) -> dict:
+    """Embed a patch set and return the arrays of its embeddings file.
+
+    The patch set is the directory `data_dir`, one subdirectory per class, or, when
+    `listing` is given, the patches it lists, (paths, labels, class names, group ids),
+    with paths under `data_dir` (see `cdm.list_cdm`). `far_paths` replaces the images of
+    `far_dir` as the second dataset.
+    """
     groups = sites = None
+    if listing is not None:
+        paths, labels, classes, groups = listing
+    else:
+        paths, labels, classes = list_classes(data_dir)
     if groups_csv:
         groups, sites = groups_from_csv(paths, data_dir, groups_csv)
     elif group_pattern:
@@ -98,7 +107,7 @@ def build_embeddings(adapter, data_dir: str, groups_csv: str | None = None,
         out[f"{BLUR_KEY}{float(s)}"] = z
 
     if far_dir:
-        far = list_images(far_dir)
+        far = np.asarray(far_paths) if far_paths is not None else list_images(far_dir)
         if len(far) > FAR_LIMIT:
             far = np.sort(np.random.default_rng(seed).choice(far, FAR_LIMIT, replace=False))
         out["Z_far"], _ = embed_paths(adapter, far, batch=batch, progress=step("second dataset"))
@@ -111,5 +120,9 @@ def save_embeddings(path: str, arrays: dict) -> None:
     """Write an embeddings file; it is written in full and then renamed."""
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     partial = path + ".partial.npz"
-    np.savez_compressed(partial, **arrays)
-    os.replace(partial, path)
+    try:
+        np.savez_compressed(partial, **arrays)
+        os.replace(partial, path)
+    finally:                    # an interrupted write leaves no partial file behind
+        if os.path.exists(partial):
+            os.remove(partial)

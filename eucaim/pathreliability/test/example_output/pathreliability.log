@@ -1,0 +1,18 @@
+pathreliability INFO pathreliability 0.3.0: audit
+pathreliability INFO CDM dataset example_input/ds-1: 216 patches from 18 patients
+pathreliability INFO labels from cancer_condition_histology_morphology (patient level): CLIN1000061 72, CLIN1000062 72, CLIN1000063 72
+pathreliability INFO model toy colour encoder, data example_input/ds-1
+pathreliability INFO embedding training split: 32/168
+pathreliability INFO embedding training split: 64/168
+pathreliability INFO embedding training split: 96/168
+pathreliability INFO embedding training split: 128/168
+pathreliability INFO embedding training split: 160/168
+pathreliability INFO embedding training split: 168/168
+pathreliability INFO embedding test split: 32/48
+pathreliability INFO embedding test split: 48/48
+pathreliability INFO wrote /output/embeddings.npz
+pathreliability INFO auditing 168 training and 48 test patches, 3 classes
+pathreliability INFO not assessed: far (no second dataset was given)
+pathreliability INFO not assessed: artefact (no class was named as non-diagnostic)
+pathreliability INFO report: /output/report.html
+pathreliability INFO gate:   /output/gate.npz

@@ -1,17 +1,29 @@
 [project]
 name = "pathreliability"
-version = "0.2.0"
+version = "0.3.0"
 description = "Reliability audit and abstention gate for frozen image encoders."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
+authors = [
+    { name = "Antonello Conelli" },
+    { name = "Miguel-Angel Sicilia" },
+    { name = "Elena García-Barriocanal" },
+    { name = "Alberto Nogales" },
+]
+maintainers = [{ name = "Miguel-Angel Sicilia", email = "msicilia@uah.es" }]
+
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "scikit-learn>=1.9",
     "joblib>=1.4",
     "pillow>=10.0",
+    "pydicom>=3.0",
 ]
+
+[project.urls]
+Source = "https://github.com/msicilia/pathreliability"
 
 [project.optional-dependencies]
 # needed only to run models: an adapter brings its own framework; this extra

@@ -1,15 +1,27 @@
-name: Test, build and publish image
+name: Test, check, build and publish image
 
-# Runs the tests, then builds the container image and pushes it to the GitHub Container Registry
-# (ghcr.io/<owner>/pathreliability). Runs on every push to main and on version
-# tags (e.g. v0.2.0). No local Docker and no personal token are required — the
-# job authenticates with the automatic GITHUB_TOKEN.
+# Follows the CI/CD stages of the EUCAIM Software Packaging Guide: lint the Dockerfile,
+# check the project structure and validate the command-line descriptors, build, test,
+# scan for vulnerabilities, push and sign.
+#
+#   every push to main   image ghcr.io/<owner>/pathreliability:latest
+#   version tags (v*)    also :<version>, and, when the secrets HARBOR_USERNAME and
+#                        HARBOR_PASSWORD are set, the EUCAIM registry
+#                        harbor.eucaim.cancerimage.eu/processing-tools/pathreliability:<version>
+#
+# Images are signed with cosign: on GHCR without a key (GitHub's OIDC identity), on
+# Harbor with the key in the secret COSIGN_PRIVATE_KEY (and COSIGN_PASSWORD) when set.
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:        # allows running it manually from the Actions tab
+
+env:
+  HARBOR: harbor.eucaim.cancerimage.eu
+  HARBOR_PROJECT: processing-tools
 
 jobs:
   test:
@@ -24,18 +36,108 @@ jobs:
       - name: Tests
         run: pytest -q
 
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the Dockerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          config: .hadolint.yaml
+      - name: Project structure
+        run: |
+          for f in Dockerfile LICENSE README.md .hadolint.yaml \
+                   metadata/cwl/pathreliability-audit.cwl metadata/cwl/pathreliability-apply.cwl \
+                   metadata/FEM/pathreliability-audit.cwl \
+                   metadata/FEM/pathreliability-audit-bundle.cwl \
+                   metadata/FEM/pathreliability-workflow.cwl; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
+          # the EUCAIM submission carries copies that must stay identical
+          diff -r metadata eucaim/pathreliability/metadata
+          diff Dockerfile eucaim/pathreliability/task_containers/pathreliability-audit/dockerfile
+          diff LICENSE eucaim/pathreliability/LICENSE
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate the CWL descriptors
+        run: |
+          pip install cwltool
+          for f in metadata/cwl/*.cwl; do cwltool --validate "$f"; done
+      - name: Check the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -q "^version = \"$v\"" pyproject.toml
+          grep -q "__version__ = \"$v\"" pathreliability/__init__.py
+
   publish:
-    needs: test
+    needs: [test, check]
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write        # lets GITHUB_TOKEN push to GHCR
+      packages: write       # lets GITHUB_TOKEN push to GHCR
+      id-token: write       # keyless signing with cosign
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-qemu-action@v3      # enables the emulated arm64 build leg
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}";
+          else v="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)-dev"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
+      - uses: docker/setup-qemu-action@v3      # enables the emulated arm64 build leg
       - uses: docker/setup-buildx-action@v3
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}          # v0.3.0 -> 0.3.0
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build for the scan (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: pathreliability:scan
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-to: type=gha,mode=max
+          cache-from: type=gha
+
+      - name: Smoke test of the image
+        run: |
+          docker run --rm --user 4321:4321 pathreliability:scan pathreliability --version
+          docker run --rm --user 4321:4321 pathreliability:scan python -c \
+            "import pathreliability.cdm, pydicom, torch, timm"
+
+      - name: Integration test of the EUCAIM submission (read-only input, arbitrary UID)
+        run: |
+          out="$RUNNER_TEMP/eucaim-out" && mkdir -p "$out" && chmod 777 "$out"
+          docker run --rm --user 4321:4321 --network none \
+            -v "$PWD/eucaim/pathreliability/test/example_input:/data:ro" -v "$out:/output" \
+            pathreliability:scan pathreliability audit \
+            --adapter /app/examples/toy_encoder.py:Colour --cdm /data/ds-1 \
+            --label-column cancer_condition_histology_morphology --out /output
+          python3 eucaim/pathreliability/test/check_output.py "$out"
+
+      - name: Vulnerability scan (HIGH and CRITICAL with a fix available)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: pathreliability:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -44,16 +146,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Image tags and labels
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=semver,pattern={{version}}          # v0.2.0 -> 0.2.0
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build and push
+      - name: Build and push to GHCR
+        id: push
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -61,3 +155,40 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Sign the GHCR image
+        run: cosign sign --yes "ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }}"
+
+      - name: Push to the EUCAIM registry (Harbor)
+        id: harbor
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          if [ -z "$HARBOR_USERNAME" ]; then
+            echo "HARBOR_USERNAME is not set: the image is not pushed to $HARBOR"; exit 0
+          fi
+          echo "$HARBOR_PASSWORD" | docker login "$HARBOR" -u "$HARBOR_USERNAME" --password-stdin
+          target="$HARBOR/$HARBOR_PROJECT/pathreliability:${{ steps.version.outputs.version }}"
+          docker buildx imagetools create -t "$target" \
+            "ghcr.io/${{ github.repository }}@${{ steps.push.outputs.digest }}"
+          echo "image=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the Harbor image
+        if: steps.harbor.outputs.image != ''
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          if [ -z "$COSIGN_PRIVATE_KEY" ]; then
+            echo "COSIGN_PRIVATE_KEY is not set: the Harbor image is not signed"; exit 0
+          fi
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY \
+            "${{ steps.harbor.outputs.image }}@${{ steps.push.outputs.digest }}"

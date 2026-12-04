@@ -35,7 +35,8 @@ encoders. The ranges are context, not thresholds, and the report gives no verdic
 
 - A model that maps an image patch to one embedding vector, available either as a `timm` or
   `torchvision` model or through a short adapter (see below).
-- A labelled patch set: a directory with one subdirectory per class.
+- A labelled patch set: a directory with one subdirectory per class, or a dataset in the EUCAIM
+  Common Data Model with whole-slide images in DICOM (see [EUCAIM](#eucaim)).
 - Optional, and each one enables part of the audit:
   - the patient or slide of each patch (strongly recommended, see below);
   - a second patch set from another organ or source;
@@ -51,9 +52,12 @@ With Docker (the image runs models on the CPU):
 ```bash
 docker pull ghcr.io/msicilia/pathreliability
 docker run --rm --user "$(id -u):$(id -g)" \
-  -v "$PWD/patches:/data" -v "$PWD/out:/out" \
-  ghcr.io/msicilia/pathreliability audit --builtin timm:resnet50 --data /data --out /out
+  -v "$PWD/patches:/data:ro" -v "$PWD/out:/out" \
+  ghcr.io/msicilia/pathreliability \
+  pathreliability audit --builtin timm:resnet50 --data /data --out /out
 ```
+
+The image has no entrypoint: the command, `pathreliability`, follows the image name.
 
 From source, in an environment that has your model's framework:
 
@@ -96,6 +100,37 @@ debris. They are held out together, and a second gate is fitted without them.
 **Ordered grades.** `--ordinal` treats the classes as grades in the order of their names and
 adds the quadratic weighted kappa.
 
+## Datasets in the EUCAIM Common Data Model
+
+`--cdm DIR` reads a dataset in the EUCAIM Common Data Model:
+
+```
+dataset/
+├── clinical_mandatory_view.csv      one row per patient, with the column patient_id
+└── imaging_data/
+    └── <patient_id>/<study>/<series>/*.dcm
+```
+
+A materialised dataset with an `index.json` file (studies with `subjectName` and `path`) is read
+through that file. A whole-slide image in DICOM stores its tiles as frames, one instance per
+resolution; the frames of the resolution closest to `--mpp` micrometres per pixel (default 0.5)
+are the patches. Thumbnail, label and overview images and frames that are mostly background are
+skipped, and at most `--frames-per-series` frames (default 100) are taken from each series. A
+single-frame DICOM image is one patch.
+
+`--label-column` names the column of the clinical table that holds each patient's class, for
+example `cancer_condition_histology_morphology`; `--label-table` reads it from another CSV file
+with a `patient_id` column. The patient is the group id, so whole patients are held out for
+testing. These labels describe a patient, not each patch: in the method paper, labels of this
+kind made the classifier's confidence a weaker guide to its errors.
+
+```bash
+pathreliability audit --adapter my_model.py:MyEncoder --cdm ./dataset \
+    --label-column cancer_condition_histology_morphology --far-cdm ./other_dataset --out ./out
+```
+
+`apply --cdm` applies a fitted gate to the frames of a dataset.
+
 ## Your own model
 
 A model is given through an adapter: a class with two methods.
@@ -132,7 +167,9 @@ uses the values stored with its weights, which are not always those its authors 
 ones that were used.
 
 In Docker, mount the adapter and, if the model needs packages that the image lacks, extend the
-`Dockerfile`.
+`Dockerfile`. Where the container has no network access, put the adapter and the weights in an
+image built `FROM ghcr.io/msicilia/pathreliability`, or mount a Hugging Face cache and set
+`HF_HOME` to it and `HF_HUB_OFFLINE=1`.
 
 ## Outputs
 
@@ -183,6 +220,10 @@ embeddings, write them to an `.npz` file with the arrays listed at the top of
 | Option | Meaning |
 |---|---|
 | `--data DIR` | labelled patch set, one subdirectory per class |
+| `--cdm DIR`, `--label-column COL` | dataset in the EUCAIM Common Data Model, and the clinical column of the classes |
+| `--label-table CSV` | clinical table with the labels, if not the dataset's own |
+| `--far-cdm DIR` | second dataset, in the Common Data Model |
+| `--mpp X`, `--frames-per-series N` | resolution of the whole-slide frames, and frames per series |
 | `--builtin timm:<name>` or `torchvision:<name>` | a standard model, without code |
 | `--adapter file.py:Class` | your own model |
 | `--groups CSV`, `--group-pattern REGEX` | patient or slide id of each patch |
@@ -194,7 +235,7 @@ embeddings, write them to an `.npz` file with the arrays listed at the top of
 | `--mean`, `--std`, `--input-size` | replace the preprocessing the model declares |
 | `--embeddings FILE`, `--far FILE` | audit stored embeddings |
 | `--jobs N` | parallel workers (default: all cores) |
-| `--log-file FILE` | also write the log of the run to a file |
+| `--log-file FILE` | also write the log of the run to a file (the log always goes to standard error) |
 | `--out DIR` | output directory (default `./out`) |
 
 ## Limits
@@ -221,6 +262,45 @@ The functions that compute the audit are those of the paper's
 - `tests/acceptance/reproduce_embeddings.py` embeds the paper's patches again from the images
   and compares.
 
+## Requirements
+
+- **Processor**: x86_64 or ARM64. Models run on the CPU; no GPU is used.
+- **Memory**: 4 GB at least; more for large encoders.
+- **Storage**: the image (a download of about 400 MB, which includes a CPU build of PyTorch),
+  the data, and the embeddings file: 4 bytes per embedding dimension and patch, and as much
+  again for each blur strength on the test patches.
+- **Network**: no incoming connections. Outgoing connections only with `--builtin`, to download
+  weights: `huggingface.co:443` for `timm:` models and `download.pytorch.org:443` for
+  `torchvision:` models. With an adapter whose weights are in the image, the tool needs no
+  network.
+
+## EUCAIM
+
+The tool is packaged after the EUCAIM Software Packaging Guide:
+
+- it runs in batch mode from the command line, keeps no state between runs and takes all input
+  and output paths as arguments; input paths can be read-only;
+- the image runs as an unprivileged user and with any UID and GID given at run time; it writes
+  only to the output path, its working directory `/work` and `/tmp`;
+- the log goes to standard error, and `--log-file` also writes it to a file;
+- SIGTERM and SIGINT stop a run with exit code 143 or 130, leaving no partial embeddings file;
+- the image has a health check, which passes while a running command touches its heartbeat file
+  (every 30 seconds);
+- the command-line descriptors are in [`metadata/cwl/`](metadata/cwl/) (CWL, validated with
+  `cwltool`) and [`metadata/FEM/`](metadata/FEM/) (task, bundle and workflow for EUCAIM's
+  federated execution manager);
+- the CI workflow lints the Dockerfile, validates the descriptors, runs the tests, scans the image
+  for vulnerabilities, and pushes and signs it.
+
+`examples/toy_encoder.py`, installed in the image as `/app/examples/toy_encoder.py:Colour`, is a
+numpy encoder for testing an installation without a model or a network connection.
+
+## Contact
+
+Miguel-Angel Sicilia, Instituto Ramón y Cajal de Investigación Sanitaria (IRYCIS),
+msicilia@uah.es. Problems and questions:
+[GitHub issues](https://github.com/msicilia/pathreliability/issues).
+
 ## Licence
 
-MIT.
+MIT, © 2026 Instituto Ramón y Cajal de Investigación Sanitaria (IRYCIS).

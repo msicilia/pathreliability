@@ -22,6 +22,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import correlate1d
 
+from .cdm import is_frame, read_frame
+
 Image.MAX_IMAGE_PIXELS = None
 EXTENSIONS = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
 IMAGENET = ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
@@ -117,17 +119,26 @@ def subsample(labels, limit: int, seed: int = 0) -> np.ndarray:
 
 
 def load_image(path: str, size: int) -> np.ndarray:
-    """One image as uint8 [size, size, 3]: shorter side resized to `size`, centre crop."""
+    """One image as uint8 [size, size, 3]: shorter side resized to `size`, centre crop.
+
+    `path` is an image file or a DICOM frame `<file>::<frame>` (see `cdm`).
+    """
+    if is_frame(path):
+        return _fit(Image.fromarray(read_frame(path)), size)
     with Image.open(path) as img:
-        img = img.convert("RGB")
-        w, h = img.size
-        if (w, h) != (size, size):
-            new_w, new_h = (size, int(size * h / w)) if w <= h else (int(size * w / h), size)
-            if (new_w, new_h) != (w, h):
-                img = img.resize((new_w, new_h), Image.BICUBIC)
-            top, left = int(round((new_h - size) / 2.0)), int(round((new_w - size) / 2.0))
-            img = img.crop((left, top, left + size, top + size))
-        return np.asarray(img, dtype=np.uint8)
+        return _fit(img.convert("RGB"), size)
+
+
+def _fit(img: Image.Image, size: int) -> np.ndarray:
+    """An RGB image as uint8 [size, size, 3]: shorter side resized, centre crop."""
+    w, h = img.size
+    if (w, h) != (size, size):
+        new_w, new_h = (size, int(size * h / w)) if w <= h else (int(size * w / h), size)
+        if (new_w, new_h) != (w, h):
+            img = img.resize((new_w, new_h), Image.BICUBIC)
+        top, left = int(round((new_h - size) / 2.0)), int(round((new_w - size) / 2.0))
+        img = img.crop((left, top, left + size, top + size))
+    return np.asarray(img, dtype=np.uint8)
 
 
 def normalise(images: np.ndarray, mean, std) -> np.ndarray:

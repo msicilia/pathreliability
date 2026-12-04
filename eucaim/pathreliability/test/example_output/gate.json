@@ -1,0 +1,14 @@
+{
+ "tau_ood": 10.025834249204806,
+ "tau_conf": 0.8410550139653776,
+ "novelty_scorer": "squared Mahalanobis distance to the nearest class mean",
+ "reject_when": "novelty > tau_ood",
+ "abstain_when": "novelty <= tau_ood and confidence < tau_conf",
+ "id_reject_rate_nominal": 0.05,
+ "retain_share_nominal": 0.8,
+ "classes": [
+  "CLIN1000061",
+  "CLIN1000062",
+  "CLIN1000063"
+ ]
+}

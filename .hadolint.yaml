@@ -1,0 +1,5 @@
+# Dockerfile lint (hadolint), as in the EUCAIM Software Packaging Guide.
+failure-threshold: warning
+ignored:
+  # pip installs from constraints.txt, which pins every version; hadolint cannot see it
+  - DL3013

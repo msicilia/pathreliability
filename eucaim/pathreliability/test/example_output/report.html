@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reliability report: toy colour encoder</title>
+<style>
+ :root { --fg:#1f2328; --dim:#656d76; --line:#d0d7de; --bg:#ffffff; --band:#f6f8fa; }
+ @media (prefers-color-scheme: dark) {
+   :root { --fg:#e6edf3; --dim:#9198a1; --line:#3d444d; --bg:#0d1117; --band:#151b23; } }
+ body { font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--fg);
+   background:var(--bg); max-width:920px; margin:32px auto; padding:0 16px; line-height:1.5; }
+ h1 { font-size:22px; margin:0 0 4px; }
+ h2 { font-size:17px; margin:34px 0 6px; padding-top:14px; border-top:1px solid var(--line); }
+ p { margin:6px 0 10px; }
+ .dim { color:var(--dim); font-size:13px; font-weight:400; }
+ .wrap { overflow-x:auto; }
+ table { border-collapse:collapse; width:100%; margin:8px 0 12px; font-size:14px; }
+ th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line);
+   vertical-align:top; }
+ th { background:var(--band); font-weight:600; }
+ th.n, td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+ th.n { white-space:normal; }
+ ul { margin:6px 0 10px; padding-left:20px; }
+ details { margin:6px 0 12px; } summary { cursor:pointer; color:var(--dim); }
+ code { background:var(--band); padding:1px 5px; border-radius:4px; font-size:13px; }
+</style></head><body>
+<h1>Reliability report: toy colour encoder</h1>
+<div class=dim>example_input/ds-1 · 3 classes · 168
+ training and 48 test patches · 14 training and 4 test patients or slides · embedding dimension
+ 9</div>
+
+<p>This report measures how a linear classifier on the frozen embeddings of this model behaves
+beyond its accuracy. Each value is shown beside the range obtained for 11
+pathology encoders in the method paper. The ranges give context; they are not thresholds, and
+the report states no verdict.</p>
+<ul><li>Detection of a second dataset was not assessed: no second dataset was given.</li><li>Non-diagnostic classes was not assessed: no class was named as non-diagnostic.</li><li>Without a second dataset the gate has not been tested on tissue from another organ or source.</li></ul>
+
+<h2>The classifier</h2>
+<p>Mean and standard deviation over the splits, with a 95% bootstrap interval in brackets.</p>
+<div class=wrap><table><thead><tr><th></th><th class=n>This model, 5 splits</th><th class=n>Paper: categorical tasks</th></tr></thead><tbody><tr><td>Accuracy<div class=dim>share of test patches classified correctly</div></td><td class=n>0.983 ± 0.017 <span class=dim>[0.938, 1.000]</span></td><td class=n>–</td></tr><tr><td>Calibration error (ECE)<div class=dim>gap between stated confidence and accuracy; lower is better</div></td><td class=n>0.063 ± 0.006 <span class=dim>[0.033, 0.113]</span></td><td class=n>0.000 to 0.100<div class=dim>median 0.005</div></td></tr><tr><td>Error ranking: excess AURC as a share of its random value<div class=dim>0% when confidence ranks every error last, 100% when it carries no information</div></td><td class=n>1%</td><td class=n>0% to 38%<div class=dim>median 20%</div></td></tr></tbody></table></div>
+
+<h2>Detection of inputs the classifier should not receive</h2>
+<p>AUROC of each novelty score at separating the test patches from the patches in each row;
+0.5 is chance and 1 is perfect separation.</p>
+<div class=wrap><table><thead><tr><th></th><th class=n>Mahalanobis</th><th class=n>kNN</th><th class=n>energy</th><th class=n>max. softmax</th><th class=n>Paper: categorical tasks (Mahalanobis)</th></tr></thead><tbody><tr><td>Unseen class<div class=dim>each of the 3 classes held out in turn; mean</div></td><td class=n>1.00</td><td class=n>0.98</td><td class=n>0.42</td><td class=n>0.42</td><td class=n>0.87 to 1.00<div class=dim>median 1.00</div></td></tr><tr><td>Blur, σ = 1.0<div class=dim>the test patches, blurred</div></td><td class=n>0.52</td><td class=n>0.51</td><td class=n>0.49</td><td class=n>0.50</td><td class=n>0.55 to 1.00<div class=dim>median 0.76</div></td></tr><tr><td>Blur, σ = 2.0<div class=dim>the test patches, blurred</div></td><td class=n>1.00</td><td class=n>0.98</td><td class=n>0.00</td><td class=n>0.02</td><td class=n>0.67 to 1.00<div class=dim>median 0.97</div></td></tr><tr><td>Blur, σ = 3.0<div class=dim>the test patches, blurred</div></td><td class=n>1.00</td><td class=n>1.00</td><td class=n>0.00</td><td class=n>0.00</td><td class=n>0.89 to 1.00<div class=dim>median 1.00</div></td></tr></tbody></table></div>
+<details><summary>Unseen class, by held-out class</summary><table><thead><tr><th>Held-out class</th><th class=n>patches</th><th class=n>Mahalanobis</th><th class=n>kNN</th><th class=n>energy</th><th class=n>max. softmax</th></tr></thead><tbody><tr><td>CLIN1000061</td><td class=n>24</td><td class=n>0.99</td><td class=n>0.97</td><td class=n>0.92</td><td class=n>0.92</td></tr><tr><td>CLIN1000062</td><td class=n>12</td><td class=n>1.00</td><td class=n>0.98</td><td class=n>0.29</td><td class=n>0.29</td></tr><tr><td>CLIN1000063</td><td class=n>12</td><td class=n>1.00</td><td class=n>1.00</td><td class=n>0.06</td><td class=n>0.06</td></tr></tbody></table></details>
+
+<h2>Accuracy under blur</h2><p>Whether blur harms the classifier, which is what makes its detection matter.</p><div class=wrap><table><thead><tr><th></th><th class=n>Accuracy</th><th class=n>Change</th><th class=n>Paper: categorical tasks</th></tr></thead><tbody><tr><td>Unblurred</td><td class=n>1.000</td><td class=n></td><td class=n></td></tr><tr><td>σ = 1.0</td><td class=n>0.979</td><td class=n>-0.021</td><td class=n>-0.022 to +0.025<div class=dim>median 0.000</div></td></tr><tr><td>σ = 2.0</td><td class=n>0.250</td><td class=n>-0.750</td><td class=n>-0.136 to +0.016<div class=dim>median -0.001</div></td></tr><tr><td>σ = 3.0</td><td class=n>0.250</td><td class=n>-0.750</td><td class=n>-0.419 to +0.015<div class=dim>median -0.022</div></td></tr></tbody></table></div>
+
+<h2>The gate</h2>
+<p>A patch is rejected when its Mahalanobis distance exceeds the novelty threshold
+(<code>tau_ood</code> = 10.03); otherwise the classifier abstains when its
+confidence is below the confidence threshold (<code>tau_conf</code> = 0.841).
+Both were set on 36 validation patches taken from the training split
+and applied unchanged to everything below.</p>
+<div class=wrap><table><thead><tr><th>Rejected by the novelty threshold</th><th class=n>This model</th><th class=n>Paper: categorical tasks</th></tr></thead><tbody><tr><td>Test patches of the task <div class=dim>the cost of the gate; 5% by design</div></td><td class=n>6%</td><td class=n>1% to 8%<div class=dim>median 5%</div></td></tr><tr><td>Blur, σ = 1.0</td><td class=n>6%</td><td class=n>3% to 100%<div class=dim>median 17%</div></td></tr><tr><td>Blur, σ = 2.0</td><td class=n>100%</td><td class=n>8% to 100%<div class=dim>median 83%</div></td></tr><tr><td>Blur, σ = 3.0</td><td class=n>100%</td><td class=n>39% to 100%<div class=dim>median 100%</div></td></tr></tbody></table></div>
+<div class=wrap><table><thead><tr><th></th><th class=n>Patches kept</th><th class=n>Accuracy of the kept patches</th></tr></thead><tbody><tr><td>No gate</td><td class=n>100%</td><td class=n>0.979</td></tr><tr><td>Novelty threshold</td><td class=n>94%</td><td class=n>0.978</td></tr><tr><td>Novelty and confidence thresholds</td><td class=n>73%</td><td class=n>1.000</td></tr></tbody></table></div>
+
+<h2>Tuning check</h2><p>The classifier's regularisation is tuned by cross-validation. Folds that share a patient or slide can select weaker regularisation and make the classifier over-confident.</p><div class=wrap><table><thead><tr><th>Folds used to tune the classifier</th><th class=n>Selected C (median)</th><th class=n>Calibration error</th><th class=n>Mean confidence</th><th class=n>Accuracy</th></tr></thead><tbody><tr><td>Grouped by patient or slide <div class=dim>used throughout this report</div></td><td class=n>1</td><td class=n>0.063</td><td class=n>0.93</td><td class=n>0.983</td></tr><tr><td>Ignoring patient or slide</td><td class=n>1</td><td class=n>0.063</td><td class=n>0.93</td><td class=n>0.983</td></tr></tbody></table><p>The calibration error was higher with ungrouped folds in 2 of 5 splits.</p><details><summary>The same comparison in the paper</summary><table><thead><tr><th>Task</th><th class=n>Calibration error, grouped folds</th><th class=n>Calibration error, ungrouped folds</th></tr></thead><tbody><tr><td>BreaKHis</td><td class=n>0.028 to 0.100<div class=dim>median 0.061</div></td><td class=n>0.046 to 0.098<div class=dim>median 0.084</div></td></tr><tr><td>PatchCamelyon</td><td class=n>0.015 to 0.028<div class=dim>median 0.021</div></td><td class=n>0.015 to 0.042<div class=dim>median 0.018</div></td></tr><tr><td>SICAPv2</td><td class=n>0.018 to 0.036<div class=dim>median 0.026</div></td><td class=n>0.048 to 0.160<div class=dim>median 0.104</div></td></tr><tr><td>PANDA</td><td class=n>0.021 to 0.046<div class=dim>median 0.026</div></td><td class=n>0.130 to 0.229<div class=dim>median 0.164</div></td></tr></tbody></table></details></div>
+
+<h2>Method</h2>
+<p class=dim>Linear classifier: standardised embeddings, multinomial logistic regression, C
+selected among 7 values from 1e-06 to
+1 by 3-fold cross-validation
+(folds grouped by patient or slide, log-loss). Split: test side: one of 5 folds, stratified by class, whole patients or slides held out.
+Classifier metrics: 5 splits of the pooled embeddings; detection, blur
+and gate: the split stored in the embeddings file. Calibration error: 15
+equal-width bins. kNN: k = 50. The model was not retrained. Input: 64 pixels, mean 0, 0, 0, standard deviation 1, 1, 1.
+Reference ranges:
+minimum, median and maximum over the encoders and the tasks of one kind, of the value of one encoder on one task; from “A Reliability Audit and Abstention Gate for Frozen Pathology Foundation Models”. Tool version
+0.3.0, report schema 2.0.</p>
+</body></html>
